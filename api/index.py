@@ -67,11 +67,6 @@ app.add_middleware(_VercelPathMiddleware)
 
 
 # --- Helpers ---
-@router.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
 def _auth_secret() -> bytes:
     secret = os.getenv("AUTH_SECRET", "").strip() or _EPHEMERAL_SECRET
     return secret.encode("utf-8")
