@@ -36,7 +36,7 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 SESSION_COOKIE = "aegis_session"
 _EPHEMERAL_SECRET = secrets.token_hex(32)
 
-app = FastAPI(title="AegisSwarm API", version="2.0.0")
+app = FastAPI(title="AegisSwarm API", version="2.0.0", redirect_slashes=False)
 router = APIRouter()
 
 
@@ -67,6 +67,11 @@ app.add_middleware(_VercelPathMiddleware)
 
 
 # --- Helpers ---
+@router.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
 def _auth_secret() -> bytes:
     secret = os.getenv("AUTH_SECRET", "").strip() or _EPHEMERAL_SECRET
     return secret.encode("utf-8")
