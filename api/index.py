@@ -11,11 +11,11 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
@@ -37,6 +37,33 @@ SESSION_COOKIE = "aegis_session"
 _EPHEMERAL_SECRET = secrets.token_hex(32)
 
 app = FastAPI(title="AegisSwarm API", version="2.0.0")
+router = APIRouter()
+
+
+class _VercelPathMiddleware:
+    """Restore the original /api/... path when Vercel rewrites to /api/index.py?__vpath=..."""
+
+    def __init__(self, asgi_app: Any) -> None:
+        self.asgi_app = asgi_app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") == "http":
+            qs = scope.get("query_string", b"").decode("utf-8", errors="ignore")
+            params = parse_qsl(qs, keep_blank_values=True)
+            vpath = None
+            filtered: list[tuple[str, str]] = []
+            for k, v in params:
+                if k == "__vpath" and vpath is None:
+                    vpath = v
+                else:
+                    filtered.append((k, v))
+            if vpath is not None:
+                scope["path"] = "/api/" + vpath.lstrip("/")
+                scope["query_string"] = urlencode(filtered).encode("utf-8")
+        await self.asgi_app(scope, receive, send)
+
+
+app.add_middleware(_VercelPathMiddleware)
 
 
 # --- Helpers ---
@@ -94,9 +121,15 @@ def _set_session_cookie(response: Response, email: str, name: str, is_https: boo
 
 
 def _base_url(request: Request) -> str:
-    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-    return f"{proto}://{host}"
+    """Build scheme + host dynamically from Vercel forwarded headers or request.base_url."""
+    fwd_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    fwd_host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    host = fwd_host or request.headers.get("host", "").split(",")[0].strip()
+    if fwd_proto and host:
+        return f"{fwd_proto}://{host}"
+    if host:
+        return f"{request.url.scheme}://{host}"
+    return str(request.base_url).rstrip("/")
 
 
 def _safe_error(exc: Exception) -> str:
@@ -286,19 +319,19 @@ class ContactRequest(BaseModel):
 
 
 # --- Health ---
-@app.get("/api/health")
+@router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
 # --- Auth Endpoints ---
-@app.get("/api/auth/me")
+@router.get("/auth/me")
 def auth_me(request: Request) -> dict[str, Any]:
     user = _get_current_user(request)
     return {"authenticated": bool(user), "user": user}
 
 
-@app.get("/api/auth/google")
+@router.get("/auth/google")
 def auth_google(request: Request) -> RedirectResponse:
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
@@ -321,7 +354,7 @@ def auth_google(request: Request) -> RedirectResponse:
     return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
 
 
-@app.get("/api/auth/callback")
+@router.get("/auth/callback")
 async def auth_callback(request: Request, code: Optional[str] = None, state: Optional[str] = None) -> RedirectResponse:
     if not code or not _verify_token(state):
         return RedirectResponse(url="/?page=login&error=oauth_state", status_code=302)
@@ -360,7 +393,7 @@ async def auth_callback(request: Request, code: Optional[str] = None, state: Opt
     return resp
 
 
-@app.post("/api/auth/email")
+@router.post("/auth/email")
 def auth_email(body: EmailLoginRequest, request: Request) -> JSONResponse:
     clean_email = body.email.strip()
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
@@ -374,7 +407,7 @@ def auth_email(body: EmailLoginRequest, request: Request) -> JSONResponse:
     return resp
 
 
-@app.post("/api/auth/demo")
+@router.post("/auth/demo")
 def auth_demo(request: Request) -> JSONResponse:
     email = "srihari@niat.edu.in"
     name = "Srihari"
@@ -383,14 +416,14 @@ def auth_demo(request: Request) -> JSONResponse:
     return resp
 
 
-@app.post("/api/auth/logout")
+@router.post("/auth/logout")
 def auth_logout_post() -> JSONResponse:
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(SESSION_COOKIE, path="/")
     return resp
 
 
-@app.get("/api/auth/logout")
+@router.get("/auth/logout")
 def auth_logout_get() -> RedirectResponse:
     resp = RedirectResponse(url="/?page=home", status_code=302)
     resp.delete_cookie(SESSION_COOKIE, path="/")
@@ -398,7 +431,7 @@ def auth_logout_get() -> RedirectResponse:
 
 
 # --- Core Lost & Found Endpoints ---
-@app.get("/api/bootstrap")
+@router.get("/bootstrap")
 def bootstrap(request: Request) -> dict[str, Any]:
     _ensure_initial_data()
     user = _get_current_user(request)
@@ -436,7 +469,7 @@ def bootstrap(request: Request) -> dict[str, Any]:
     }
 
 
-@app.post("/api/items")
+@router.post("/items")
 def create_item(body: ItemCreateRequest, request: Request) -> dict[str, Any]:
     item_type = body.item_type.strip().lower()
     if item_type not in ("lost", "found"):
@@ -521,7 +554,7 @@ def create_item(body: ItemCreateRequest, request: Request) -> dict[str, Any]:
     }
 
 
-@app.post("/api/matches/questions")
+@router.post("/matches/questions")
 def match_questions(body: QuestionsRequest) -> dict[str, Any]:
     found_items = db.get_items("found")
     found_item = next((i for i in found_items if int(i["id"]) == body.found_item_id), None)
@@ -534,7 +567,7 @@ def match_questions(body: QuestionsRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=_safe_error(exc)) from exc
 
 
-@app.post("/api/matches/verify")
+@router.post("/matches/verify")
 def verify_match(body: VerifyRequest, request: Request) -> dict[str, Any]:
     if len(body.answers) < 2 or any(not a.strip() for a in body.answers):
         raise HTTPException(status_code=400, detail="Please answer all verification questions.")
@@ -580,7 +613,7 @@ def verify_match(body: VerifyRequest, request: Request) -> dict[str, Any]:
     }
 
 
-@app.get("/api/notifications")
+@router.get("/notifications")
 def list_notifications(request: Request) -> dict[str, Any]:
     user = _get_current_user(request)
     user_email = user["email"] if user else None
@@ -589,7 +622,7 @@ def list_notifications(request: Request) -> dict[str, Any]:
     return {"notifications": notes, "unread": unread}
 
 
-@app.post("/api/notifications/read")
+@router.post("/notifications/read")
 def read_notifications(request: Request) -> dict[str, bool]:
     user = _get_current_user(request)
     user_email = user["email"] if user else None
@@ -597,7 +630,7 @@ def read_notifications(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
-@app.post("/api/contact")
+@router.post("/contact")
 def submit_contact(body: ContactRequest) -> dict[str, Any]:
     if not body.full_name.strip() or not body.email.strip() or not body.message.strip():
         raise HTTPException(status_code=400, detail="Please fill in your name, email, and message.")
@@ -605,3 +638,7 @@ def submit_contact(body: ContactRequest) -> dict[str, Any]:
         "ok": True,
         "message": "Message received. Campus Lost & Found support has been notified.",
     }
+
+
+app.include_router(router, prefix="/api")
+app.include_router(router)
