@@ -41,7 +41,7 @@ router = APIRouter()
 
 
 class _VercelPathMiddleware:
-    """Restore the original /api/... path when Vercel rewrites to /api/index.py?__vpath=..."""
+    """Restore the original request path passed through Vercel's rewrite query."""
 
     def __init__(self, asgi_app: Any) -> None:
         self.asgi_app = asgi_app
@@ -50,15 +50,17 @@ class _VercelPathMiddleware:
         if scope.get("type") == "http":
             qs = scope.get("query_string", b"").decode("utf-8", errors="ignore")
             params = parse_qsl(qs, keep_blank_values=True)
-            vpath = None
+            original_path = None
             filtered: list[tuple[str, str]] = []
             for k, v in params:
-                if k == "__vpath" and vpath is None:
-                    vpath = v
+                if k == "__path" and original_path is None:
+                    original_path = v
+                elif k == "__vpath" and original_path is None:
+                    original_path = "/api/" + v.lstrip("/")
                 else:
                     filtered.append((k, v))
-            if vpath is not None:
-                scope["path"] = "/api/" + vpath.lstrip("/")
+            if original_path is not None:
+                scope["path"] = original_path if original_path.startswith("/") else "/" + original_path
                 scope["query_string"] = urlencode(filtered).encode("utf-8")
         await self.asgi_app(scope, receive, send)
 
