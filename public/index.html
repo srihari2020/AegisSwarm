@@ -85,6 +85,10 @@
       box-shadow: 0 8px 22px rgba(224, 122, 72, 0.32);
     }
     .btn-amber:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+    a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 2px solid #E07A48;
+      outline-offset: 2px;
+    }
     .leaflet-container { border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.08); z-index: 1; }
     #aegis-side-rays {
       position: fixed;
@@ -126,7 +130,7 @@
       <div>Built for PromptWars x NIAT_KKH</div>
     </footer>
   </div>
-  <div id="toast-container"></div>
+  <div id="toast-container" role="status" aria-live="polite"></div>
 
   <script>
     const DEFAULT_CENTER = [17.4401, 78.3489];
@@ -272,17 +276,20 @@
 
       const ctaTarget = state.user ? "lost" : "login";
       return `
-        <nav class="max-w-[1180px] w-full mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4">
-          <a href="?page=home" onclick="navigate('home', event)" class="font-serif-editorial text-2xl tracking-tight text-white">AegisSwarm.</a>
-          <div class="flex flex-wrap items-center gap-6">${links}${howLink}</div>
-          <div class="flex items-center gap-4">
-            ${authBlock}
-            <a href="?page=${ctaTarget}" onclick="navigate('${ctaTarget}', event)"
-               class="bg-white/12 border border-white/20 rounded-full px-4 py-2 text-sm font-medium text-white backdrop-blur hover:bg-white/20 transition">
-              Get Started ↗
-            </a>
-          </div>
-        </nav>
+        <header>
+          <nav aria-label="Primary navigation" class="max-w-[1180px] w-full mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4">
+            <a href="?page=home" onclick="navigate('home', event)" aria-label="AegisSwarm Home" class="font-serif-editorial text-2xl tracking-tight text-white">AegisSwarm.</a>
+            <div class="flex flex-wrap items-center gap-6">${links}${howLink}</div>
+            <div class="flex items-center gap-4">
+              ${authBlock}
+              <a href="?page=${ctaTarget}" onclick="navigate('${ctaTarget}', event)"
+                 aria-label="Get started with AegisSwarm"
+                 class="bg-white/12 border border-white/20 rounded-full px-4 py-2 text-sm font-medium text-white backdrop-blur hover:bg-white/20 transition">
+                Get Started ↗
+              </a>
+            </div>
+          </nav>
+        </header>
       `;
     }
 
@@ -305,7 +312,7 @@
             <div class="kicker">LIVE DETECTIVE ALERTS · ${state.unread_notifications.length} UNREAD</div>
             ${rows}
           </div>
-          <button onclick="markAllRead()" class="btn-amber text-sm shrink-0">Mark All Read</button>
+          <button onclick="markAllRead()" aria-label="Mark all unread notifications as read" class="btn-amber text-sm shrink-0">Mark All Read</button>
         </div>
       `;
     }
@@ -321,7 +328,7 @@
         <div class="card-surface p-4">
           <img src="${sf.img}" alt="${esc(sf.title)}" class="w-full h-[170px] object-cover rounded-[10px] mb-3 block" />
           <div class="font-semibold text-[#F4F1EA] text-[0.95rem] mb-1">${esc(sf.title)}</div>
-          <div class="text-[#8E8EA0] text-xs leading-relaxed">${esc(sf.category)} · ${esc(sf.location)}<br/>Found today</div>
+          <div class="text-[#B5ACA2] text-xs leading-relaxed">${esc(sf.category)} · ${esc(sf.location)}<br/>Found today</div>
         </div>
       `).join("");
 
@@ -329,7 +336,7 @@
         <div class="bg-[#1B1815] rounded-[14px] p-3 ${idx === 0 ? "border border-[#E07A48]" : "border border-white/10"}">
           <img src="${pi.img}" alt="${esc(pi.title)}" class="w-full h-[110px] object-cover rounded-lg mb-2 block" />
           <div class="font-semibold text-[#F4F1EA] text-xs truncate">${esc(pi.title)}</div>
-          <div class="text-[#8E8EA0] text-[0.72rem] truncate">${esc(pi.location)}</div>
+          <div class="text-[#B5ACA2] text-[0.72rem] truncate">${esc(pi.location)}</div>
         </div>
       `).join("");
 
@@ -366,9 +373,10 @@
             </h1>
             <form onsubmit="handleHeroSearch(event)" class="mt-7 max-w-[440px] flex items-center gap-2">
               <input id="hero-search-input" type="text" value="${esc(state.searchQuery)}"
+                aria-label="What did you lose?"
                 placeholder="🔍 What did you lose?"
-                class="flex-1 rounded-full px-5 py-3.5 bg-[#1B1815]/80 border border-white/15 text-[#F4F1EA] placeholder-[#A89F95] backdrop-blur-md outline-none focus:border-[#E07A48]" />
-              <button type="submit" aria-label="Search"
+                class="flex-1 rounded-full px-5 py-3.5 bg-[#1B1815]/80 border border-white/15 text-[#F4F1EA] placeholder-[#B5ACA2] backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-[#E07A48]" />
+              <button type="submit" aria-label="Search lost and found items"
                 class="w-12 h-12 rounded-full bg-[#12100E] border border-white/15 text-white flex items-center justify-center hover:border-[#E07A48] transition">→</button>
             </form>
             ${searchResultsHtml}
@@ -573,8 +581,8 @@
             </form>
             <div>
               <div class="kicker mb-2">PIN EXACT LOCATION (OPTIONAL)</div>
-              <div id="pin-map" class="h-[340px] w-full"></div>
-              <div id="pin-coords" class="text-xs text-[#A89F95] mt-2">Click anywhere on the OpenStreetMap canvas to drop an optional pin.</div>
+              <div id="pin-map" role="region" aria-label="Interactive location pin map" class="h-[340px] w-full"></div>
+              <div id="pin-coords" class="text-xs text-[#B5ACA2] mt-2">Click anywhere on the OpenStreetMap canvas to drop an optional pin.</div>
             </div>
           </div>
         </main>
@@ -647,7 +655,7 @@
                   <span class="px-3 py-1 rounded-full text-xs bg-[#7EB6D9]/15 border border-[#7EB6D9]/40 text-[#A7D2EC]">${esc(m.time_delta)}</span>
                   <span class="px-3 py-1 rounded-full text-xs bg-white/5 border border-white/10 text-[#D6CEC4]">${esc(found.location)}</span>
                 </div>
-                <h3 class="font-serif-editorial text-3xl text-[#F4F1EA] mb-4">${esc(lost.title)} ↔ ${esc(found.title)}</h3>
+                <h2 class="font-serif-editorial text-3xl text-[#F4F1EA] mb-4">${esc(lost.title)} ↔ ${esc(found.title)}</h2>
                 <div class="grid md:grid-cols-2 gap-6 mb-4 text-sm">
                   <div>
                     <div class="kicker mb-1">LOST REPORT</div>
@@ -702,7 +710,7 @@
           </h1>
           <details open class="card-surface p-4 mb-8">
             <summary class="cursor-pointer font-medium text-[#F4F1EA] mb-3">Live Campus Map</summary>
-            <div id="campus-map" class="h-[340px] w-full"></div>
+            <div id="campus-map" role="region" aria-label="Live campus lost and found map" class="h-[340px] w-full"></div>
           </details>
           ${cards}
         </main>
@@ -747,7 +755,7 @@
             <div class="card-surface p-6 mb-5 grid md:grid-cols-[1.5fr_2fr] gap-6 items-center">
               <div class="text-sm space-y-1">
                 <div class="kicker">${esc(rec.item_type.toUpperCase())} · ITEM #${rec.id} · RECOVERED</div>
-                <h3 class="font-serif-editorial text-3xl text-[#F4F1EA]">${esc(rec.title)}</h3>
+                <h2 class="font-serif-editorial text-3xl text-[#F4F1EA]">${esc(rec.title)}</h2>
                 <div><strong>Location:</strong> ${esc(rec.location)}</div>
                 <div><strong>Timestamp:</strong> ${esc(rec.timestamp)}</div>
                 <div class="text-[#A89F95]">${esc(rec.description || "")}</div>
@@ -783,7 +791,7 @@
               Sign in to <span class="text-[#E07A48] italic">AegisSwarm.</span>
             </h1>
             <p class="text-[#A89F95] text-sm mb-6">Verify your campus identity to manage lost reports, claim codes, and handoffs.</p>
-            <button onclick="handleGoogleLogin()" class="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-full bg-white/5 border border-white/15 text-[#F4F1EA] text-sm font-medium hover:bg-white/10 transition">
+            <button onclick="handleGoogleLogin()" aria-label="Continue with Google Campus SSO" class="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-full bg-white/5 border border-white/15 text-[#F4F1EA] text-sm font-medium hover:bg-white/10 transition">
               <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.09 14.97 0 12 0 7.39 0 3.4 2.64 1.39 6.5l3.66 2.84C5.93 6.72 8.71 5 12 5z"/><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.76 2.91c2.2-2.03 3.66-5.02 3.66-8.73z"/><path fill="#FBBC05" d="M5.05 14.66A7.2 7.2 0 0 1 4.67 12c0-.92.16-1.81.38-2.66L1.39 6.5A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.39 5.5l3.66-2.84z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.76-2.91c-1.07.72-2.45 1.15-4.17 1.15-3.29 0-6.07-2.22-7.05-5.21l-3.66 2.84C3.4 21.36 7.39 24 12 24z"/></svg>
               <span>Continue with Google</span>
             </button>

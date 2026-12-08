@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qsl, urlencode
 
-import httpx
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -364,6 +363,8 @@ async def auth_callback(request: Request, code: Optional[str] = None, state: Opt
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
     redirect_uri = f"{_base_url(request)}/api/auth/callback"
+
+    import httpx
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         token_res = await client.post(
