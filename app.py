@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import folium
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image, UnidentifiedImageError
 from streamlit_folium import st_folium
 
@@ -64,8 +65,24 @@ def _render_html(raw: str) -> None:
     st.markdown(_clean_html(raw), unsafe_allow_html=True)
 
 
-def _inject_obsidian_css() -> None:
+def _inject_obsidian_css(is_home: bool = True) -> None:
     """Inject cohesive obsidian dark-mode CSS, editorial navbar, and scroll animations."""
+    subpage_layer_css = (
+        """
+        html, body { background-color: #12100E !important; }
+        .stApp, [data-testid="stAppViewContainer"] { background: transparent !important; }
+        [data-testid="stAppViewContainer"] > .main { position: relative; z-index: 1; background: transparent !important; }
+        div[data-testid="stElementContainer"]:has(iframe[height="0"]) {
+            height: 0 !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+        }
+        """
+        if not is_home
+        else ""
+    )
     _render_html(
         """
         <style>
@@ -122,6 +139,13 @@ def _inject_obsidian_css() -> None:
             max-width: 1180px !important;
             margin: 0 auto !important;
             padding: 0 2rem 5rem 2rem !important;
+        }
+
+        /* Dead-Center Login Card */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.login-card-anchor) {
+            max-width: 440px !important;
+            width: 100% !important;
+            margin: 4rem auto 0 auto !important;
         }
 
         /* Generous Gap Between Columns */
@@ -556,6 +580,7 @@ def _inject_obsidian_css() -> None:
         }}
         </style>
         """
+        + (f"<style>{subpage_layer_css}</style>" if subpage_layer_css else "")
     )
 
 
@@ -1769,13 +1794,258 @@ def _render_home_page(
     )
 
 
+def _render_side_rays_bg() -> None:
+    """Inject the fixed SideRays WebGL2 animated background on non-home pages."""
+    components.html(
+        """
+        <script>
+        (function() {
+            try {
+                const doc = window.parent.document;
+                const win = window.parent;
+                const existing = doc.getElementById('aegis-side-rays');
+                if (existing) existing.remove();
+
+                const canvas = doc.createElement('canvas');
+                canvas.id = 'aegis-side-rays';
+                canvas.setAttribute('aria-hidden', 'true');
+                canvas.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:0;pointer-events:none;display:block;';
+                doc.body.appendChild(canvas);
+
+                const gl = canvas.getContext('webgl2', {
+                    alpha: true,
+                    premultipliedAlpha: true,
+                    antialias: false,
+                    depth: false,
+                    stencil: false,
+                    powerPreference: 'high-performance'
+                });
+                if (!gl) return;
+
+                const VERTEX = `#version 300 es
+const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+void main() {
+  gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0);
+}`;
+
+                const FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform vec3 uColorA;
+uniform vec3 uColorB;
+uniform float uBlend;
+uniform float uIntensity;
+uniform float uSpread;
+uniform float uDensity;
+uniform float uSharpness;
+uniform float uFalloff;
+uniform float uGlow;
+uniform float uSaturation;
+uniform float uDust;
+uniform float uOpacity;
+uniform float uReveal;
+uniform float uLight;
+uniform vec3 uFrame;
+uniform float uAim;
+uniform vec3 uFocus;
+uniform float uSway;
+out vec4 fragColor;
+
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+
+float shafts(float u, float t, float seed, float aa) {
+  float sway = (0.4 * sin(t * 0.31 + seed) + 0.24 * sin(t * 0.17 + seed * 2.3)) * uSway;
+  float n = 0.7 * noise(vec2(u + sway + seed, t * 0.3)) + 0.3 * noise(vec2(u * 2.4 + sway * 1.5 + seed * 1.7, t * 0.45 + 3.0));
+  float width = mix(0.5, 0.1, uSharpness);
+  float s = mix(smoothstep(0.5 - width, 0.5 + width, n), 0.5, aa);
+  return mix(0.05, 1.0, s);
+}
+
+void main() {
+  float aspect = uResolution.x / uResolution.y;
+  vec2 q = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
+  if (uFrame.x > 0.5) q.x = -q.x;
+  if (uFrame.y > 0.5) q.y = -q.y;
+  vec2 source = uFrame.z > 0.5 ? vec2(aspect * 0.5 + 0.42, 0.3) : vec2(aspect * 0.5 + 0.1, 0.62);
+  float heading = (uFrame.z > 0.5 ? 3.42 : -2.48) + uAim + 0.035 * sin(uTime * 0.21) * uSway;
+  vec2 v = q - source;
+  float r = length(v);
+  float angle = mod(atan(v.y, v.x) - heading + 3.14159265, 6.28318531) - 3.14159265;
+  float t = uTime;
+  float u = angle * uDensity;
+  float aa = smoothstep(0.12, 0.45, fwidth(u));
+  float offset = uSpread * 0.22;
+  float fanA = exp(-pow((angle + offset) / uSpread, 2.0) * 1.4);
+  float fanB = exp(-pow((angle - offset) / (uSpread * 1.15), 2.0) * 1.4);
+  float focus = 1.0 + uFocus.z * exp(-pow((angle - uFocus.x) / uFocus.y, 2.0));
+  float lightA = fanA * shafts(u, t, 0.0, aa) * focus;
+  float lightB = fanB * shafts(u * 0.83, t * 0.6, 17.0, aa) * focus;
+  float reach = 1.0 / (1.0 + pow(r / 0.4, uFalloff));
+  vec3 glowColor = mix(uColorA, uColorB, uBlend);
+  vec3 light = (uColorA * lightA * (1.0 - uBlend) + uColorB * lightB * uBlend) * 2.0 * reach;
+  light += glowColor * uGlow * exp(-pow(r / 0.4, 2.0));
+  light *= uIntensity * (1.0 - smoothstep(uReveal * 2.6 - 0.45, uReveal * 2.6, r)) * smoothstep(0.0, 0.35, uReveal);
+  float gray = dot(light, vec3(0.2126, 0.7152, 0.0722));
+  light = max(mix(vec3(gray), light, uSaturation), 0.0);
+  float peak = max(light.r, max(light.g, light.b));
+  float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+  float mapped = 1.0 - exp(-peak);
+  vec3 tone = light * (mapped / max(peak, 1e-4));
+  tone = mix(tone, vec3(mapped), smoothstep(0.7, 1.0, mapped) * 0.55);
+  vec3 shown = clamp(tone * uOpacity, 0.0, 1.0);
+  float alpha = max(shown.r, max(shown.g, shown.b));
+  vec3 color = clamp(shown * alpha + grain, 0.0, 1.0);
+  fragColor = vec4(min(color, vec3(alpha)), alpha);
+}`;
+
+                const compile = (type, src) => {
+                    const s = gl.createShader(type);
+                    gl.shaderSource(s, src);
+                    gl.compileShader(s);
+                    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
+                    return s;
+                };
+                const vs = compile(gl.VERTEX_SHADER, VERTEX);
+                const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+                if (!vs || !fs) return;
+                const prog = gl.createProgram();
+                gl.attachShader(prog, vs);
+                gl.attachShader(prog, fs);
+                gl.linkProgram(prog);
+                if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+
+                const u = {};
+                const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+                for (let i = 0; i < count; i++) {
+                    const info = gl.getActiveUniform(prog, i);
+                    if (info) u[info.name] = gl.getUniformLocation(prog, info.name);
+                }
+
+                const vao = gl.createVertexArray();
+                const PIXEL_BUDGET = 2.4e6;
+                const TAU = Math.PI * 2;
+                const colorA = [245 / 255, 158 / 255, 11 / 255]; // #f59e0b
+                const colorB = [234 / 255, 179 / 255, 8 / 255];  // #eab308
+                const speed = 2.5 * 0.4;
+                const intensity = 1.6 * 0.75;
+                const spread = 2.0 * 0.225;
+                const density = 5.0;
+                const mouseInfluence = 0.5;
+                const pointer = { x: 0, y: 0, inside: false };
+                const aim = { value: 0, velocity: 0 };
+                const focus = { angle: 0, strength: 0 };
+                let time = Math.random() * 100;
+                let reveal = 0;
+                let last = performance.now();
+
+                const resize = () => {
+                    const w = Math.max(1, win.innerWidth);
+                    const h = Math.max(1, win.innerHeight);
+                    const ratio = Math.min(win.devicePixelRatio || 1, 2, Math.sqrt(PIXEL_BUDGET / (w * h)));
+                    canvas.width = Math.max(1, Math.round(w * ratio));
+                    canvas.height = Math.max(1, Math.round(h * ratio));
+                };
+                resize();
+                win.addEventListener('resize', resize);
+
+                win.addEventListener('pointermove', (e) => {
+                    pointer.x = e.clientX;
+                    pointer.y = e.clientY;
+                    pointer.inside = true;
+                }, { passive: true });
+                doc.documentElement.addEventListener('pointerleave', () => {
+                    pointer.inside = false;
+                });
+
+                const wrapAngle = (a) => ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+                const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+                const tick = (now) => {
+                    if (doc.getElementById('aegis-side-rays') !== canvas) return;
+                    const dt = clamp((now - last) / 1000 || 0, 0, 0.05);
+                    last = now;
+                    time += dt * speed;
+                    if (reveal < 1) reveal = Math.min(1, reveal + dt / 1.6);
+
+                    const w = Math.max(1, win.innerWidth);
+                    const h = Math.max(1, win.innerHeight);
+                    let pointed = 0;
+                    if (pointer.inside) {
+                        const x = (pointer.x - w / 2) / h;
+                        const y = (h / 2 - pointer.y) / h;
+                        const sourceX = (w / h) * 0.5 + 0.1;
+                        const sourceY = 0.62;
+                        pointed = wrapAngle(Math.atan2(y - sourceY, x - sourceX) - (-2.48));
+                    }
+                    const target = pointer.inside ? clamp(pointed, -spread, spread) * mouseInfluence : 0;
+                    const focusTarget = pointer.inside ? mouseInfluence : 0;
+                    const ease = 1 - Math.exp(-dt * 6);
+                    if (pointer.inside) focus.angle += (clamp(pointed - aim.value, -spread * 1.5, spread * 1.5) - focus.angle) * ease;
+                    focus.strength += (focusTarget - focus.strength) * ease;
+                    const stiffness = 18;
+                    const damping = 2 * Math.sqrt(stiffness);
+                    aim.velocity += ((target - aim.value) * stiffness - aim.velocity * damping) * dt;
+                    aim.value += aim.velocity * dt;
+
+                    gl.viewport(0, 0, canvas.width, canvas.height);
+                    gl.useProgram(prog);
+                    gl.bindVertexArray(vao);
+                    gl.uniform2f(u.uResolution, canvas.width, canvas.height);
+                    gl.uniform1f(u.uTime, time);
+                    gl.uniform3f(u.uColorA, colorA[0], colorA[1], colorA[2]);
+                    gl.uniform3f(u.uColorB, colorB[0], colorB[1], colorB[2]);
+                    gl.uniform1f(u.uBlend, 0.6);
+                    gl.uniform1f(u.uIntensity, intensity);
+                    gl.uniform1f(u.uSpread, spread);
+                    gl.uniform1f(u.uDensity, density);
+                    gl.uniform1f(u.uSharpness, 0.5);
+                    gl.uniform1f(u.uFalloff, 1.6);
+                    gl.uniform1f(u.uGlow, 1.2);
+                    gl.uniform1f(u.uSaturation, 1.0);
+                    gl.uniform1f(u.uDust, 0.0);
+                    gl.uniform1f(u.uOpacity, 1.0);
+                    gl.uniform1f(u.uReveal, 1.0 - Math.pow(1.0 - reveal, 3.0));
+                    gl.uniform1f(u.uLight, 0.0);
+                    gl.uniform3f(u.uFrame, 0.0, 0.0, 0.0);
+                    gl.uniform1f(u.uAim, aim.value);
+                    gl.uniform3f(u.uFocus, focus.angle, Math.max(0.06, spread * 0.25), focus.strength * 1.4);
+                    gl.uniform1f(u.uSway, 1.0);
+                    gl.drawArrays(gl.TRIANGLES, 0, 3);
+                    win.requestAnimationFrame(tick);
+                };
+                win.requestAnimationFrame(tick);
+            } catch (e) {}
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
+
 def _render_login_page() -> None:
     """Render the centered dark-editorial Google & Email login page."""
-    _, col, _ = st.columns([1, 1.2, 1])
-    with col:
+    _, center_col, _ = st.columns([1, 1.3, 1])
+    with center_col:
         with st.container(border=True):
             _render_html(
                 """
+                <div class="login-card-anchor"></div>
                 <div class="kicker">CAMPUS ACCESS</div>
                 <div style="font-family:'Instrument Serif',Georgia,serif;font-size:2.35rem;color:#F4F1EA;line-height:1.08;margin-bottom:0.45rem;">
                     Sign in to <span style="color:#E07A48;font-style:italic;">AegisSwarm.</span>
@@ -1882,12 +2152,25 @@ except Exception:
     pass
 
 active_page = _get_active_page()
-_inject_obsidian_css()
+_inject_obsidian_css(is_home=(active_page == "home"))
 _ensure_initial_data()
 
 if active_page != "home":
+    _render_side_rays_bg()
     st.markdown(_navbar_html(active_page), unsafe_allow_html=True)
     st.markdown('<div style="margin-bottom:2rem;"></div>', unsafe_allow_html=True)
+else:
+    components.html(
+        """
+        <script>
+        try {
+            const el = window.parent.document.getElementById('aegis-side-rays');
+            if (el) el.remove();
+        } catch (e) {}
+        </script>
+        """,
+        height=0,
+    )
 
 all_items = get_items()
 lost_items = [i for i in all_items if i["item_type"] == "lost"]

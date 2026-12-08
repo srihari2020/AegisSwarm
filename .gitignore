@@ -1,5 +1,8 @@
 .env
+.streamlit/secrets.toml
+firebase-key.json
 __pycache__/
+.venv/
 venv/
 *.db
 uploads/
