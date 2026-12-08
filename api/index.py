@@ -642,5 +642,13 @@ def submit_contact(body: ContactRequest) -> dict[str, Any]:
     }
 
 
+@app.exception_handler(404)
+async def custom_404_handler(request: Request, exc: Any) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"detail": "Not Found", "path": request.url.path},
+    )
+
+
 app.include_router(router, prefix="/api")
 app.include_router(router)
