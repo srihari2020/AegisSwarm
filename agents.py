@@ -17,17 +17,22 @@ load_dotenv()
 FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-4-hydrogen"]
 EMBEDDING_MODEL = "gemini-embedding-2"
 _TRANSIENT_ERROR_TOKENS = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")
+_CLIENT: Optional[genai.Client] = None
+_CLIENT_API_KEY: Optional[str] = None
 
 
 def _get_client() -> genai.Client:
-    """Create and return a configured google-genai Client."""
-    load_dotenv(override=True)
+    """Reuse a Gemini client for the current configured API key."""
+    global _CLIENT, _CLIENT_API_KEY
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key or api_key == "your_api_key_here":
         raise ValueError(
             "GEMINI_API_KEY is not configured. Please set a valid key in your .env file."
         )
-    return genai.Client(api_key=api_key)
+    if _CLIENT is None or _CLIENT_API_KEY != api_key:
+        _CLIENT = genai.Client(api_key=api_key)
+        _CLIENT_API_KEY = api_key
+    return _CLIENT
 
 
 def _load_image(image_path: Optional[str]) -> Optional[Image.Image]:

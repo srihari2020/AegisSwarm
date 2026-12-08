@@ -531,8 +531,9 @@ def create_item(body: ItemCreateRequest, request: Request) -> dict[str, Any]:
         user_email=user_email,
     )
 
-    lost_items = db.get_items("lost", user_email=user_email)
-    found_items = db.get_items("found", user_email=user_email)
+    all_items = db.get_items(user_email=user_email)
+    lost_items = [item for item in all_items if item.get("item_type") == "lost"]
+    found_items = [item for item in all_items if item.get("item_type") == "found"]
     matches = agents.matcher_agent(lost_items, found_items, threshold=0.60)
     new_matches = [
         m
