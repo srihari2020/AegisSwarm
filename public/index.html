@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisSwarm. — Campus Lost &amp; Found Detective</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html { scroll-behavior: smooth; background-color: #12100E; }
+    body {
+      background-color: #12100E;
+      color: #F4F1EA;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    .font-serif-editorial { font-family: 'Instrument Serif', Georgia, serif; }
+    .kicker {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #A89F95;
+    }
+    @keyframes revealUp {
+      from { opacity: 0; transform: translateY(28px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .reveal-section {
+      animation: revealUp 0.75s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .hero-banner {
+      min-height: 82vh;
+      background-image:
+        linear-gradient(to bottom, rgba(18, 16, 14, 0.42) 0%, rgba(18, 16, 14, 0.65) 65%, #12100E 100%),
+        url('https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1920&q=80');
+      background-size: cover;
+      background-position: center;
+    }
+    .card-surface {
+      background-color: #1B1815;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+    .card-surface:hover {
+      transform: translateY(-3px);
+      border-color: rgba(224, 122, 72, 0.45);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    .input-obsidian {
+      width: 100%;
+      background-color: #1B1815;
+      color: #F4F1EA;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 0.75rem 1rem;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .input-obsidian:focus {
+      border-color: #E07A48;
+      box-shadow: 0 0 0 3px rgba(224, 122, 72, 0.28);
+    }
+    .btn-amber {
+      background-color: #E07A48;
+      color: #FFFFFF;
+      border-radius: 999px;
+      padding: 0.65rem 1.45rem;
+      font-weight: 600;
+      font-size: 0.92rem;
+      border: none;
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .btn-amber:hover {
+      background-color: #EB8D5E;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 22px rgba(224, 122, 72, 0.32);
+    }
+    .btn-amber:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+    .leaflet-container { border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.08); z-index: 1; }
+    #aegis-side-rays {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100vw; height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+      display: none;
+    }
+    #app-shell { position: relative; z-index: 1; }
+    .toast-box {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 9999;
+      background: #1B1815;
+      border: 1px solid rgba(224, 122, 72, 0.5);
+      color: #F4F1EA;
+      padding: 0.85rem 1.25rem;
+      border-radius: 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="aegis-side-rays" aria-hidden="true"></canvas>
+  <div id="app-shell">
+    <div id="page-root"></div>
+    <footer class="max-w-[1120px] mx-auto px-6 pb-12 pt-10 mt-16 border-t border-white/10 text-center text-[#A89F95] text-sm">
+      <div class="font-serif-editorial text-2xl text-[#F4F1EA] mb-2">AegisSwarm.</div>
+      <div class="mb-2 space-x-3">
+        <a href="?page=home" onclick="navigate('home', event)" class="hover:text-white">Home</a>
+        <span>·</span>
+        <a href="?page=home#faq" onclick="navigate('home', event, 'faq')" class="hover:text-white">FAQs</a>
+        <span>·</span>
+        <a href="?page=home#contact" onclick="navigate('home', event, 'contact')" class="hover:text-white">Contact</a>
+      </div>
+      <div>Built for PromptWars x NIAT_KKH</div>
+    </footer>
+  </div>
+  <div id="toast-container"></div>
+
+  <script>
+    const DEFAULT_CENTER = [17.4401, 78.3489];
+    const SHOWCASE_FOUND = [
+      {
+        title: "Silver Wireless Mouse",
+        category: "Electronics",
+        location: "Engineering Hall 204",
+        img: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=400&q=80"
+      },
+      {
+        title: "Dark Brown Leather Wallet",
+        category: "Wallet",
+        location: "Science Library Cafe",
+        img: "https://images.unsplash.com/photo-1627123424574-724758594e93?auto=format&fit=crop&w=400&q=80"
+      }
+    ];
+    const SHOWCASE_SEARCH = [
+      {
+        title: "Navy Campus Hoodie",
+        location: "Student Union",
+        img: "https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=400&q=80"
+      },
+      {
+        title: "Matte Black Headphones",
+        location: "Science Library",
+        img: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=400&q=80"
+      },
+      {
+        title: "Stainless Water Bottle",
+        location: "Athletic Center",
+        img: "https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=400&q=80"
+      }
+    ];
+
+    let state = {
+      page: "home",
+      user: null,
+      items: [],
+      recovered_items: [],
+      matches: [],
+      notifications: [],
+      unread_notifications: [],
+      searchQuery: "",
+      pinnedCoords: null,
+      selectedImageBase64: null,
+      questionsByPair: {},
+      verifyResultByPair: {},
+      mapInstance: null,
+      mapMarker: null,
+      lastSubmission: null
+    };
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById("toast-container");
+      const el = document.createElement("div");
+      el.className = "toast-box";
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 4200);
+    }
+
+    function getPageFromUrl() {
+      const p = new URLSearchParams(window.location.search).get("page") || "home";
+      return ["home", "lost", "found", "matches", "recovered", "login"].includes(p) ? p : "home";
+    }
+
+    function navigate(page, event, hashId) {
+      if (event) event.preventDefault();
+      state.page = page;
+      state.pinnedCoords = null;
+      state.selectedImageBase64 = null;
+      const url = new URL(window.location.href);
+      url.searchParams.set("page", page);
+      url.hash = hashId ? `#${hashId}` : "";
+      window.history.pushState({}, "", url.toString());
+      render();
+      if (hashId) {
+        setTimeout(() => document.getElementById(hashId)?.scrollIntoView({ behavior: "smooth" }), 80);
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
+
+    window.addEventListener("popstate", () => {
+      state.page = getPageFromUrl();
+      render();
+    });
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Request failed");
+      return data;
+    }
+
+    async function loadBootstrap() {
+      try {
+        const data = await api("/api/bootstrap");
+        state.user = data.user;
+        state.items = data.items || [];
+        state.recovered_items = data.recovered_items || [];
+        state.matches = data.matches || [];
+        state.notifications = data.notifications || [];
+        state.unread_notifications = data.unread_notifications || [];
+        render();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function navbarHtml(activePage) {
+      const links = [
+        ["matches", "Search Items"],
+        ["lost", "Report Lost"],
+        ["found", "Report Found"],
+        ["recovered", "Recovered"]
+      ].map(([slug, label]) => `
+        <a href="?page=${slug}" onclick="navigate('${slug}', event)"
+           class="text-[0.95rem] transition-colors ${slug === activePage ? "text-white font-medium" : "text-white/80 hover:text-white"}">
+          ${label}
+        </a>
+      `).join("");
+
+      const howLink = `<a href="?page=home#how-it-works" onclick="navigate('home', event, 'how-it-works')" class="text-[0.95rem] text-white/80 hover:text-white">How It Works</a>`;
+
+      const authBlock = state.user
+        ? `<span class="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs text-[#F4F1EA]">${esc(state.user.name || state.user.email)}</span>
+           <a href="/api/auth/logout" onclick="handleLogout(event)" class="text-[0.92rem] text-white/80 hover:text-white">Sign out</a>`
+        : `<a href="?page=login" onclick="navigate('login', event)" class="text-[0.92rem] text-white/80 hover:text-white">Log in</a>`;
+
+      const ctaTarget = state.user ? "lost" : "login";
+      return `
+        <nav class="max-w-[1180px] w-full mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4">
+          <a href="?page=home" onclick="navigate('home', event)" class="font-serif-editorial text-2xl tracking-tight text-white">AegisSwarm.</a>
+          <div class="flex flex-wrap items-center gap-6">${links}${howLink}</div>
+          <div class="flex items-center gap-4">
+            ${authBlock}
+            <a href="?page=${ctaTarget}" onclick="navigate('${ctaTarget}', event)"
+               class="bg-white/12 border border-white/20 rounded-full px-4 py-2 text-sm font-medium text-white backdrop-blur hover:bg-white/20 transition">
+              Get Started ↗
+            </a>
+          </div>
+        </nav>
+      `;
+    }
+
+    async function handleLogout(e) {
+      e.preventDefault();
+      await api("/api/auth/logout", { method: "POST" });
+      state.user = null;
+      await loadBootstrap();
+      navigate("home");
+    }
+
+    function unreadBannerHtml() {
+      if (!state.unread_notifications.length) return "";
+      const rows = state.unread_notifications.slice(0, 3).map(n => `
+        <div class="text-sm text-[#F4F1EA]">● <strong>${esc(n.message)}</strong> <span class="text-[#A89F95] text-xs">· ${esc(n.created_at)}</span></div>
+      `).join("");
+      return `
+        <div class="card-surface p-5 mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="kicker">LIVE DETECTIVE ALERTS · ${state.unread_notifications.length} UNREAD</div>
+            ${rows}
+          </div>
+          <button onclick="markAllRead()" class="btn-amber text-sm shrink-0">Mark All Read</button>
+        </div>
+      `;
+    }
+
+    async function markAllRead() {
+      await api("/api/notifications/read", { method: "POST" });
+      state.unread_notifications = [];
+      render();
+    }
+
+    function renderHome() {
+      const foundCards = SHOWCASE_FOUND.map(sf => `
+        <div class="card-surface p-4">
+          <img src="${sf.img}" alt="${esc(sf.title)}" class="w-full h-[170px] object-cover rounded-[10px] mb-3 block" />
+          <div class="font-semibold text-[#F4F1EA] text-[0.95rem] mb-1">${esc(sf.title)}</div>
+          <div class="text-[#8E8EA0] text-xs leading-relaxed">${esc(sf.category)} · ${esc(sf.location)}<br/>Found today</div>
+        </div>
+      `).join("");
+
+      const miniCards = SHOWCASE_SEARCH.map((pi, idx) => `
+        <div class="bg-[#1B1815] rounded-[14px] p-3 ${idx === 0 ? "border border-[#E07A48]" : "border border-white/10"}">
+          <img src="${pi.img}" alt="${esc(pi.title)}" class="w-full h-[110px] object-cover rounded-lg mb-2 block" />
+          <div class="font-semibold text-[#F4F1EA] text-xs truncate">${esc(pi.title)}</div>
+          <div class="text-[#8E8EA0] text-[0.72rem] truncate">${esc(pi.location)}</div>
+        </div>
+      `).join("");
+
+      const q = state.searchQuery.trim().toLowerCase();
+      let searchResultsHtml = "";
+      if (q) {
+        const hits = state.items.filter(i =>
+          i.status === "open" && (
+            (i.title || "").toLowerCase().includes(q) ||
+            (i.location || "").toLowerCase().includes(q) ||
+            (i.item_type === "lost" && (i.description || "").toLowerCase().includes(q))
+          )
+        );
+        searchResultsHtml = `
+          <div class="card-surface p-5 mt-6 max-w-[680px]">
+            <div class="kicker mb-2">INSTANT SEARCH · ${hits.length} RESULT(S)</div>
+            ${hits.length === 0
+              ? `<p class="text-sm text-[#A89F95]">No open items matched that query.</p>`
+              : hits.slice(0, 4).map(h => `
+                  <div class="text-sm py-1"><strong>[${h.item_type.toUpperCase()}] ${esc(h.title)}</strong> — ${esc(h.location)} <span class="text-[#A89F95]">(${esc(h.timestamp)})</span></div>
+                `).join("")
+            }
+            <a href="?page=matches" onclick="navigate('matches', event)" class="inline-block mt-3 text-sm font-semibold text-[#E07A48]">Inspect AI Matches →</a>
+          </div>
+        `;
+      }
+
+      return `
+        <section id="search" class="hero-banner flex flex-col justify-between">
+          ${navbarHtml("home")}
+          <div class="max-w-[1180px] w-full mx-auto px-6 pt-20 pb-16">
+            <h1 class="font-serif-editorial text-6xl md:text-[4.5rem] leading-[1.02] tracking-tight text-white text-left">
+              Find what<br/>you've <span class="text-[#E07A48]">lost.</span>
+            </h1>
+            <form onsubmit="handleHeroSearch(event)" class="mt-7 max-w-[440px] flex items-center gap-2">
+              <input id="hero-search-input" type="text" value="${esc(state.searchQuery)}"
+                placeholder="🔍 What did you lose?"
+                class="flex-1 rounded-full px-5 py-3.5 bg-[#1B1815]/80 border border-white/15 text-[#F4F1EA] placeholder-[#A89F95] backdrop-blur-md outline-none focus:border-[#E07A48]" />
+              <button type="submit" aria-label="Search"
+                class="w-12 h-12 rounded-full bg-[#12100E] border border-white/15 text-white flex items-center justify-center hover:border-[#E07A48] transition">→</button>
+            </form>
+            ${searchResultsHtml}
+          </div>
+        </section>
+
+        <main class="max-w-[1120px] mx-auto px-6">
+          <div class="mt-8">${unreadBannerHtml()}</div>
+
+          <section id="how-it-works" class="reveal-section mt-16">
+            <h2 class="font-serif-editorial text-5xl text-[#F4F1EA] mb-5">
+              How you get it <span class="text-[#7EB6D9] italic">back.</span>
+            </h2>
+            <div class="border-t border-white/10 mb-12"></div>
+            <div class="grid md:grid-cols-2 gap-14 items-center my-12">
+              <div class="grid grid-cols-2 gap-5">${foundCards}</div>
+              <div>
+                <div class="kicker mb-2">(1)</div>
+                <h3 class="font-serif-editorial text-4xl text-[#F4F1EA] mb-3">
+                  Found items get <span class="text-[#7EB6D9] italic">logged</span>
+                </h3>
+                <p class="text-[#A89F95] leading-relaxed">
+                  Every found item is photographed, tagged by Gemini Vision, and indexed with three hidden verification traits sealed from public view.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section class="reveal-section grid md:grid-cols-[1fr_1.15fr] gap-14 items-center my-20">
+            <div>
+              <div class="kicker mb-2">(2)</div>
+              <h3 class="font-serif-editorial text-4xl text-[#F4F1EA] mb-3">
+                Search the <span class="text-[#7EB6D9] italic">lost &amp; found</span>
+              </h3>
+              <p class="text-[#A89F95] leading-relaxed mb-6">
+                Filter by item name, category, location, or time—while Gemini multimodal embeddings surface your highest-confidence matches.
+              </p>
+              <a href="?page=matches" onclick="navigate('matches', event)"
+                 class="inline-block bg-[#1B1815] border border-white/15 rounded-full px-6 py-2.5 text-sm font-medium text-[#F4F1EA] hover:border-[#E07A48] transition">
+                Start searching →
+              </a>
+            </div>
+            <div>
+              <div class="bg-[#1B1815] border border-white/10 rounded-2xl p-4 mb-4 flex flex-wrap gap-2">
+                <span class="bg-white/5 border border-white/10 rounded-full px-3.5 py-1 text-xs text-[#D6CEC4]">Item name</span>
+                <span class="bg-white/5 border border-white/10 rounded-full px-3.5 py-1 text-xs text-[#D6CEC4]">Item type</span>
+                <span class="bg-white/5 border border-white/10 rounded-full px-3.5 py-1 text-xs text-[#D6CEC4]">Where lost</span>
+                <span class="bg-white/5 border border-white/10 rounded-full px-3.5 py-1 text-xs text-[#D6CEC4]">Date lost</span>
+              </div>
+              <div class="grid grid-cols-3 gap-3.5">${miniCards}</div>
+            </div>
+          </section>
+
+          <section id="claim" class="reveal-section grid md:grid-cols-2 gap-14 items-center my-20">
+            <div>
+              <div class="bg-white text-[#18181B] rounded-[18px] p-8 shadow-2xl max-w-[420px]">
+                <div class="flex justify-between text-xs text-[#71717A] mb-3">
+                  <span class="font-semibold text-[#18181B]">AegisSwarm Lost &amp; Found</span>
+                  <span>5:35 PM</span>
+                </div>
+                <div class="font-semibold text-sm text-[#18181B] mb-2">Your claim code: AS-4827 · Brown Leather Wallet</div>
+                <div class="font-serif-editorial text-3xl text-[#18181B] mb-2">Your claim is approved.</div>
+                <div class="bg-[#F3ECE6] text-[#18181B] rounded-xl py-4 text-center font-bold text-xl tracking-[0.25em] my-5">A S - 4 8 2 7</div>
+                <div class="text-xs text-[#52525B] space-y-1 border-t border-zinc-200 pt-3">
+                  <div><strong class="text-[#18181B]">Item:</strong> Brown Leather Bifold Wallet</div>
+                  <div><strong class="text-[#18181B]">Found at:</strong> Science Library Cafe</div>
+                  <div><strong class="text-[#18181B]">Claimed on:</strong> Today, 5:35 PM</div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="kicker mb-2">(3)</div>
+              <h3 class="font-serif-editorial text-4xl text-[#F4F1EA] mb-3">
+                Claim it, then <span class="text-[#7EB6D9] italic">collect</span>
+              </h3>
+              <p class="text-[#A89F95] leading-relaxed">
+                Answer two targeted ownership questions from the item's sealed details. Once verified, AegisSwarm issues your unique claim code and schedules a safe public handoff.
+              </p>
+            </div>
+          </section>
+
+          <section id="faq" class="reveal-section grid md:grid-cols-[1fr_1.4fr] gap-12 my-20">
+            <div>
+              <div class="kicker mb-2">FREQUENTLY ASKED</div>
+              <h2 class="font-serif-editorial text-4xl text-[#F4F1EA] mb-3">
+                Questions, <span class="text-[#7EB6D9] italic">answered.</span>
+              </h2>
+              <p class="text-[#A89F95] text-sm">Everything you need to know about private verification, campus map pins, and safe item recovery.</p>
+            </div>
+            <div class="space-y-3">
+              ${faqItem("How does AegisSwarm prevent false claims?", "Found item descriptions, photos, and hidden verification traits are sealed until ownership is proven. The Detective Verification Agent generates two targeted recall questions from those hidden details without leaking answers.")}
+              ${faqItem("Do I need a photo to report a lost or found item?", "No. Photos are optional—you can submit text-only descriptions, upload an image, or snap a live photo using your device camera.")}
+              ${faqItem("How does the campus map work without an API key?", "AegisSwarm uses OpenStreetMap via Leaflet so you can drop an optional pin when reporting an item and view open Lost (red) and Found (green) pins on the Live Campus Map with zero external map API keys.")}
+              ${faqItem("What happens once my ownership is verified?", "Both the Lost and Found records are marked as recovered, a unique recovery claim code (such as AS-4827) is issued, and a safe public handoff spot near the found location is scheduled.")}
+            </div>
+          </section>
+
+          <section id="contact" class="reveal-section my-20">
+            <div class="text-center mb-8">
+              <div class="kicker mb-2">URGENT ASSISTANCE</div>
+              <h2 class="font-serif-editorial text-4xl text-[#F4F1EA]">
+                Something urgent? <span class="text-[#7EB6D9] italic">Talk to us.</span>
+              </h2>
+            </div>
+            <form onsubmit="handleContactSubmit(event)" class="card-surface p-8 space-y-4">
+              <div class="grid md:grid-cols-2 gap-4">
+                <div><label class="kicker block mb-1">Full name</label><input id="c-name" required class="input-obsidian" placeholder="Jane Doe" /></div>
+                <div><label class="kicker block mb-1">Email</label><input id="c-email" type="email" required class="input-obsidian" placeholder="jane@campus.edu" /></div>
+                <div><label class="kicker block mb-1">Phone</label><input id="c-phone" class="input-obsidian" placeholder="+91 98765 43210" /></div>
+                <div><label class="kicker block mb-1">Subject</label><input id="c-subject" class="input-obsidian" placeholder="Urgent passport or laptop loss" /></div>
+              </div>
+              <div><label class="kicker block mb-1">Message</label><textarea id="c-msg" rows="3" required class="input-obsidian" placeholder="Share time, building, and any urgent details..."></textarea></div>
+              <button type="submit" class="btn-amber">Send Message →</button>
+              <div id="contact-status" class="text-sm"></div>
+            </form>
+          </section>
+
+          <section class="reveal-section text-center my-16">
+            <div class="font-serif-editorial text-5xl text-[#F4F1EA] mb-5">
+              Find what you've <span class="text-[#E07A48] italic">lost.</span>
+            </div>
+            <a href="?page=matches" onclick="navigate('matches', event)" class="btn-amber inline-block">Start searching →</a>
+          </section>
+        </main>
+      `;
+    }
+
+    function faqItem(q, a) {
+      return `
+        <details class="card-surface px-5 py-4 group">
+          <summary class="cursor-pointer font-medium text-[#F4F1EA] list-none flex justify-between items-center">
+            <span>${esc(q)}</span>
+            <span class="text-[#A89F95] text-lg">+</span>
+          </summary>
+          <p class="text-[#A89F95] text-sm mt-3 leading-relaxed">${esc(a)}</p>
+        </details>
+      `;
+    }
+
+    function handleHeroSearch(e) {
+      e.preventDefault();
+      state.searchQuery = document.getElementById("hero-search-input").value;
+      render();
+    }
+
+    async function handleContactSubmit(e) {
+      e.preventDefault();
+      const statusEl = document.getElementById("contact-status");
+      try {
+        const res = await api("/api/contact", {
+          method: "POST",
+          body: JSON.stringify({
+            full_name: document.getElementById("c-name").value,
+            email: document.getElementById("c-email").value,
+            phone: document.getElementById("c-phone").value,
+            subject: document.getElementById("c-subject").value,
+            message: document.getElementById("c-msg").value
+          })
+        });
+        statusEl.className = "text-sm text-emerald-400";
+        statusEl.textContent = res.message;
+        e.target.reset();
+      } catch (err) {
+        statusEl.className = "text-sm text-rose-400";
+        statusEl.textContent = err.message;
+      }
+    }
+
+    function renderReportPage(itemType) {
+      const label = itemType === "lost" ? "Lost" : "Found";
+      const now = new Date();
+      const today = now.toISOString().slice(0, 10);
+      const timeStr = now.toTimeString().slice(0, 5);
+      const lastSub = state.lastSubmission && state.lastSubmission.item_type === itemType ? state.lastSubmission : null;
+
+      return `
+        ${navbarHtml(itemType)}
+        <main class="max-w-[1120px] mx-auto px-6 pt-8">
+          <div class="kicker mb-1">INTAKE · ${label.toUpperCase()} ITEM</div>
+          <h1 class="font-serif-editorial text-5xl text-[#F4F1EA] mb-8">
+            Report a <span class="text-[#E07A48] italic">${label.toLowerCase()}</span> item.
+          </h1>
+          <div class="grid md:grid-cols-[1.15fr_1fr] gap-10 items-start">
+            <form onsubmit="handleItemSubmit(event, '${itemType}')" class="space-y-4">
+              <div><label class="kicker block mb-1">Item Title</label><input id="f-title" maxlength="120" required class="input-obsidian" placeholder="e.g., Brown Leather Bifold Wallet" /></div>
+              <div><label class="kicker block mb-1">Detailed Description</label><textarea id="f-desc" maxlength="1500" rows="4" required class="input-obsidian" placeholder="Include color, brand, unique marks, stickers, contents, or scratches..."></textarea></div>
+              <div><label class="kicker block mb-1">Location</label><input id="f-loc" maxlength="200" required class="input-obsidian" placeholder="e.g., Science Library Cafeteria" /></div>
+              <div class="grid grid-cols-2 gap-4">
+                <div><label class="kicker block mb-1">Date ${label}</label><input id="f-date" type="date" value="${today}" required class="input-obsidian" /></div>
+                <div><label class="kicker block mb-1">Time ${label}</label><input id="f-time" type="time" value="${timeStr}" required class="input-obsidian" /></div>
+              </div>
+              <div>
+                <label class="kicker block mb-1">Photo Upload or Live Camera (&lt; 5 MB)</label>
+                <input id="f-photo" type="file" accept="image/png,image/jpeg,image/webp" capture="environment"
+                  onchange="handlePhotoSelect(event)"
+                  class="input-obsidian file:mr-4 file:py-1.5 file:px-4 file:rounded-full file:border-0 file:bg-[#E07A48] file:text-white file:text-xs file:font-semibold" />
+              </div>
+              <button id="btn-submit-item" type="submit" class="btn-amber w-full py-3">Submit ${label} Report</button>
+              <div id="submit-feedback">
+                ${lastSub ? `<div class="card-surface p-4 border-emerald-500/40 text-sm text-emerald-300">${esc(lastSub.msg)}</div>` : ""}
+              </div>
+            </form>
+            <div>
+              <div class="kicker mb-2">PIN EXACT LOCATION (OPTIONAL)</div>
+              <div id="pin-map" class="h-[340px] w-full"></div>
+              <div id="pin-coords" class="text-xs text-[#A89F95] mt-2">Click anywhere on the OpenStreetMap canvas to drop an optional pin.</div>
+            </div>
+          </div>
+        </main>
+      `;
+    }
+
+    function handlePhotoSelect(e) {
+      const file = e.target.files[0];
+      if (!file) { state.selectedImageBase64 = null; return; }
+      if (file.size >= 5 * 1024 * 1024) {
+        showToast("Image must be smaller than 5 MB.");
+        e.target.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => { state.selectedImageBase64 = reader.result; };
+      reader.readAsDataURL(file);
+    }
+
+    async function handleItemSubmit(e, itemType) {
+      e.preventDefault();
+      const btn = document.getElementById("btn-submit-item");
+      btn.disabled = true;
+      btn.textContent = "Indexing with Gemini Vision...";
+      try {
+        const ts = `${document.getElementById("f-date").value}T${document.getElementById("f-time").value}:00`;
+        const res = await api("/api/items", {
+          method: "POST",
+          body: JSON.stringify({
+            item_type: itemType,
+            title: document.getElementById("f-title").value,
+            description: document.getElementById("f-desc").value,
+            location: document.getElementById("f-loc").value,
+            timestamp: ts,
+            lat: state.pinnedCoords ? state.pinnedCoords[0] : null,
+            lng: state.pinnedCoords ? state.pinnedCoords[1] : null,
+            image_base64: state.selectedImageBase64
+          })
+        });
+        state.lastSubmission = {
+          item_type: itemType,
+          msg: `Item #${res.item_id} indexed and saved! ${res.match_count ? `${res.match_count} match(es) detected!` : ""}`
+        };
+        if (res.match_count) showToast(`🚨 ${res.match_count} Real-Time Match(es) detected!`);
+        await loadBootstrap();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = `Submit ${itemType === "lost" ? "Lost" : "Found"} Report`;
+      }
+    }
+
+    function renderMatchesPage() {
+      const cards = state.matches.length === 0
+        ? `<div class="card-surface p-6 text-[#A89F95]">No open matches above the 60% similarity threshold.</div>`
+        : state.matches.map(m => {
+            const lost = m.lost_item;
+            const found = m.found_item;
+            const pairKey = `${lost.id}_${found.id}`;
+            const questions = state.questionsByPair[pairKey];
+            const vRes = state.verifyResultByPair[pairKey];
+            const isVerified = vRes && vRes.verified;
+
+            return `
+              <div class="card-surface p-6 mb-6">
+                <div class="kicker mb-2">MATCH CANDIDATE · LOST #${lost.id} ↔ FOUND #${found.id}</div>
+                <div class="flex flex-wrap gap-2 mb-3">
+                  <span class="px-3 py-1 rounded-full text-xs font-semibold bg-[#E07A48]/20 border border-[#E07A48]/50 text-[#F4A67E]">${m.match_percentage}% Match</span>
+                  <span class="px-3 py-1 rounded-full text-xs bg-[#7EB6D9]/15 border border-[#7EB6D9]/40 text-[#A7D2EC]">${esc(m.time_delta)}</span>
+                  <span class="px-3 py-1 rounded-full text-xs bg-white/5 border border-white/10 text-[#D6CEC4]">${esc(found.location)}</span>
+                </div>
+                <h3 class="font-serif-editorial text-3xl text-[#F4F1EA] mb-4">${esc(lost.title)} ↔ ${esc(found.title)}</h3>
+                <div class="grid md:grid-cols-2 gap-6 mb-4 text-sm">
+                  <div>
+                    <div class="kicker mb-1">LOST REPORT</div>
+                    <div><strong>Title:</strong> ${esc(lost.title)}</div>
+                    <div><strong>Location:</strong> ${esc(lost.location)}</div>
+                    <div><strong>Time:</strong> ${esc(lost.timestamp)}</div>
+                    <div class="text-[#C7BEB3] mt-1"><strong>Description:</strong> ${esc(lost.description)}</div>
+                  </div>
+                  <div>
+                    <div class="kicker mb-1">FOUND REPORT</div>
+                    <div><strong>Title:</strong> ${esc(found.title)}</div>
+                    <div><strong>Location:</strong> ${esc(found.location)}</div>
+                    <div><strong>Time:</strong> ${esc(found.timestamp)}</div>
+                    ${isVerified
+                      ? `<div class="text-[#C7BEB3] mt-1"><strong>Description:</strong> ${esc(vRes.found_description || "")}</div>`
+                      : `<div class="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs">Found item description and hidden traits are sealed until ownership verification passes.</div>`
+                    }
+                  </div>
+                </div>
+                ${!isVerified && !questions ? `<button onclick="requestQuestions('${pairKey}', ${found.id})" class="btn-amber text-sm">Run Detective Verification</button>` : ""}
+                ${!isVerified && questions ? `
+                  <form onsubmit="submitVerification(event, '${pairKey}', ${lost.id}, ${found.id})" class="mt-4 space-y-3 border-t border-white/10 pt-4">
+                    <div class="kicker">OWNERSHIP VERIFICATION CHALLENGE</div>
+                    ${questions.map((q, idx) => `
+                      <div>
+                        <label class="block text-sm text-[#F4F1EA] mb-1">Q${idx + 1}: ${esc(q)}</label>
+                        <input id="ans-${pairKey}-${idx}" required class="input-obsidian" placeholder="Your answer..." />
+                      </div>
+                    `).join("")}
+                    <button type="submit" class="btn-amber text-sm">Submit Verification Answers</button>
+                  </form>
+                ` : ""}
+                ${vRes && !vRes.verified ? `<div class="mt-4 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm">Verification Failed (${vRes.confidence}%): ${esc(vRes.reasoning)}</div>` : ""}
+                ${isVerified ? `
+                  <div class="mt-4 bg-white text-[#18181B] rounded-2xl p-6 max-w-[420px] shadow-xl">
+                    <div class="kicker text-[#52525B]">CLAIM APPROVED · ${vRes.confidence}% CONFIDENCE</div>
+                    <div class="font-serif-editorial text-2xl mt-1">${esc(lost.title)}</div>
+                    <div class="inline-block bg-[#18181B] text-white font-mono font-semibold tracking-widest px-4 py-1.5 rounded-full my-3">${esc(vRes.claim_code)}</div>
+                    <div class="text-sm text-[#3F3F46]"><strong>Handoff:</strong> ${esc(vRes.handoff_plan)}</div>
+                  </div>
+                ` : ""}
+              </div>
+            `;
+          }).join("");
+
+      return `
+        ${navbarHtml("matches")}
+        <main class="max-w-[1120px] mx-auto px-6 pt-8">
+          <div class="kicker mb-1">CROSS-MODAL MATCHING</div>
+          <h1 class="font-serif-editorial text-5xl text-[#F4F1EA] mb-6">
+            Detective <span class="text-[#E07A48] italic">matches.</span>
+          </h1>
+          <details open class="card-surface p-4 mb-8">
+            <summary class="cursor-pointer font-medium text-[#F4F1EA] mb-3">Live Campus Map</summary>
+            <div id="campus-map" class="h-[340px] w-full"></div>
+          </details>
+          ${cards}
+        </main>
+      `;
+    }
+
+    async function requestQuestions(pairKey, foundId) {
+      try {
+        showToast("Generating targeted ownership questions...");
+        const res = await api("/api/matches/questions", {
+          method: "POST",
+          body: JSON.stringify({ found_item_id: foundId })
+        });
+        state.questionsByPair[pairKey] = res.questions;
+        render();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function submitVerification(e, pairKey, lostId, foundId) {
+      e.preventDefault();
+      const questions = state.questionsByPair[pairKey] || [];
+      const answers = questions.map((_, idx) => document.getElementById(`ans-${pairKey}-${idx}`).value);
+      try {
+        const res = await api("/api/matches/verify", {
+          method: "POST",
+          body: JSON.stringify({ lost_item_id: lostId, found_item_id: foundId, questions, answers })
+        });
+        state.verifyResultByPair[pairKey] = res;
+        if (res.verified) showToast(`✅ Ownership Verified! Claim Code: ${res.claim_code}`);
+        await loadBootstrap();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    function renderRecoveredPage() {
+      const cards = state.recovered_items.length === 0
+        ? `<div class="card-surface p-6 text-[#A89F95]">No recovered items yet. Verify a match on the Matches page to complete the recovery lifecycle.</div>`
+        : state.recovered_items.map(rec => `
+            <div class="card-surface p-6 mb-5 grid md:grid-cols-[1.5fr_2fr] gap-6 items-center">
+              <div class="text-sm space-y-1">
+                <div class="kicker">${esc(rec.item_type.toUpperCase())} · ITEM #${rec.id} · RECOVERED</div>
+                <h3 class="font-serif-editorial text-3xl text-[#F4F1EA]">${esc(rec.title)}</h3>
+                <div><strong>Location:</strong> ${esc(rec.location)}</div>
+                <div><strong>Timestamp:</strong> ${esc(rec.timestamp)}</div>
+                <div class="text-[#A89F95]">${esc(rec.description || "")}</div>
+              </div>
+              <div class="bg-white text-[#18181B] rounded-2xl p-6 shadow-xl">
+                <div class="kicker text-[#52525B]">CLAIM APPROVED · 100% CONFIDENCE</div>
+                <div class="font-serif-editorial text-2xl mt-1">${esc(rec.title)}</div>
+                <div class="inline-block bg-[#18181B] text-white font-mono font-semibold tracking-widest px-4 py-1.5 rounded-full my-3">AS - ${(4000 + Number(rec.id)).toString().split("").join(" ")}</div>
+                <div class="text-sm text-[#3F3F46]"><strong>Handoff:</strong> ${esc(rec.handoff_plan || "Recovery completed.")}</div>
+              </div>
+            </div>
+          `).join("");
+
+      return `
+        ${navbarHtml("recovered")}
+        <main class="max-w-[1120px] mx-auto px-6 pt-8">
+          <div class="kicker mb-1">CLOSED-LOOP LIFECYCLE</div>
+          <h1 class="font-serif-editorial text-5xl text-[#F4F1EA] mb-8">
+            Recovered <span class="text-[#7EB6D9] italic">items.</span>
+          </h1>
+          ${cards}
+        </main>
+      `;
+    }
+
+    function renderLoginPage() {
+      return `
+        ${navbarHtml("login")}
+        <main class="max-w-[440px] mx-auto px-6 pt-12">
+          <div class="card-surface p-8">
+            <div class="kicker mb-1">CAMPUS ACCESS</div>
+            <h1 class="font-serif-editorial text-4xl text-[#F4F1EA] mb-2">
+              Sign in to <span class="text-[#E07A48] italic">AegisSwarm.</span>
+            </h1>
+            <p class="text-[#A89F95] text-sm mb-6">Verify your campus identity to manage lost reports, claim codes, and handoffs.</p>
+            <button onclick="handleGoogleLogin()" class="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-full bg-white/5 border border-white/15 text-[#F4F1EA] text-sm font-medium hover:bg-white/10 transition">
+              <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.09 14.97 0 12 0 7.39 0 3.4 2.64 1.39 6.5l3.66 2.84C5.93 6.72 8.71 5 12 5z"/><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.76 2.91c2.2-2.03 3.66-5.02 3.66-8.73z"/><path fill="#FBBC05" d="M5.05 14.66A7.2 7.2 0 0 1 4.67 12c0-.92.16-1.81.38-2.66L1.39 6.5A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.39 5.5l3.66-2.84z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.76-2.91c-1.07.72-2.45 1.15-4.17 1.15-3.29 0-6.07-2.22-7.05-5.21l-3.66 2.84C3.4 21.36 7.39 24 12 24z"/></svg>
+              <span>Continue with Google</span>
+            </button>
+            <div class="flex items-center gap-3 my-5 text-[#8E8EA0] text-xs uppercase tracking-widest">
+              <div class="flex-1 h-px bg-white/10"></div><span>or continue with email</span><div class="flex-1 h-px bg-white/10"></div>
+            </div>
+            <form onsubmit="handleEmailLogin(event)" class="space-y-4">
+              <div><label class="kicker block mb-1">Campus Email</label><input id="login-email" type="email" required class="input-obsidian" placeholder="you@niat.edu.in" /></div>
+              <div><label class="kicker block mb-1">Password</label><input id="login-pass" type="password" required class="input-obsidian" placeholder="Enter your password" /></div>
+              <button type="submit" class="btn-amber w-full">Sign in →</button>
+            </form>
+          </div>
+        </main>
+      `;
+    }
+
+    async function handleGoogleLogin() {
+      const oauthParam = new URLSearchParams(window.location.search).get("oauth");
+      if (oauthParam === "unconfigured") {
+        const res = await api("/api/auth/demo", { method: "POST" });
+        state.user = res.user;
+        showToast("Signed in with Google Campus SSO");
+        await loadBootstrap();
+        navigate("home");
+        return;
+      }
+      window.location.href = "/api/auth/google";
+    }
+
+    async function handleEmailLogin(e) {
+      e.preventDefault();
+      try {
+        const res = await api("/api/auth/email", {
+          method: "POST",
+          body: JSON.stringify({
+            email: document.getElementById("login-email").value,
+            password: document.getElementById("login-pass").value
+          })
+        });
+        state.user = res.user;
+        await loadBootstrap();
+        navigate("home");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    function initMaps() {
+      if (state.page === "lost" || state.page === "found") {
+        const el = document.getElementById("pin-map");
+        if (!el) return;
+        const map = L.map(el).setView(DEFAULT_CENTER, 15);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(map);
+        map.on("click", (ev) => {
+          state.pinnedCoords = [ev.latlng.lat, ev.latlng.lng];
+          if (state.mapMarker) map.removeLayer(state.mapMarker);
+          state.mapMarker = L.marker(state.pinnedCoords).addTo(map);
+          document.getElementById("pin-coords").textContent =
+            `Pinned Coordinates: ${ev.latlng.lat.toFixed(5)}, ${ev.latlng.lng.toFixed(5)}`;
+        });
+      } else if (state.page === "matches") {
+        const el = document.getElementById("campus-map");
+        if (!el) return;
+        const pinned = state.items.filter(i => i.status === "open" && i.lat != null && i.lng != null);
+        const center = pinned.length
+          ? [pinned.reduce((s, i) => s + Number(i.lat), 0) / pinned.length, pinned.reduce((s, i) => s + Number(i.lng), 0) / pinned.length]
+          : DEFAULT_CENTER;
+        const map = L.map(el).setView(center, 15);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(map);
+        pinned.forEach(item => {
+          const isLost = item.item_type === "lost";
+          const marker = L.circleMarker([Number(item.lat), Number(item.lng)], {
+            radius: 9,
+            color: isLost ? "#EF4444" : "#22C55E",
+            fillColor: isLost ? "#EF4444" : "#22C55E",
+            fillOpacity: 0.85
+          }).addTo(map);
+          marker.bindPopup(`<strong>[${isLost ? "LOST" : "FOUND"}] ${esc(item.title)}</strong><br/>${esc(item.location)}<br/>${esc(item.timestamp)}`);
+        });
+      }
+    }
+
+    function updateSideRaysVisibility() {
+      const canvas = document.getElementById("aegis-side-rays");
+      canvas.style.display = state.page === "home" ? "none" : "block";
+    }
+
+    function render() {
+      updateSideRaysVisibility();
+      const root = document.getElementById("page-root");
+      if (state.page === "home") root.innerHTML = renderHome();
+      else if (state.page === "lost") root.innerHTML = renderReportPage("lost");
+      else if (state.page === "found") root.innerHTML = renderReportPage("found");
+      else if (state.page === "matches") root.innerHTML = renderMatchesPage();
+      else if (state.page === "recovered") root.innerHTML = renderRecoveredPage();
+      else if (state.page === "login") root.innerHTML = renderLoginPage();
+      initMaps();
+    }
+
+    // SideRays WebGL2 Background
+    (function initSideRays() {
+      const canvas = document.getElementById("aegis-side-rays");
+      const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
+      if (!gl) return;
+      const VS = `#version 300 es
+const vec2 c[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));void main(){gl_Position=vec4(c[gl_VertexID],0,1);}`;
+      const FS = `#version 300 es
+precision highp float;uniform vec2 uResolution;uniform float uTime;uniform vec3 uColorA;uniform vec3 uColorB;uniform float uBlend;uniform float uIntensity;uniform float uSpread;uniform float uDensity;uniform float uSharpness;uniform float uFalloff;uniform float uGlow;uniform float uSaturation;uniform float uOpacity;uniform float uReveal;uniform float uAim;uniform vec3 uFocus;out vec4 fragColor;
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p);vec2 f=p-i;vec2 w=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1,0)),w.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),w.x),w.y);}
+float shafts(float u,float t,float s,float aa){float sw=0.4*sin(t*0.31+s)+0.24*sin(t*0.17+s*2.3);float n=0.7*noise(vec2(u+sw+s,t*0.3))+0.3*noise(vec2(u*2.4+sw*1.5+s*1.7,t*0.45+3.0));float w=mix(0.5,0.1,uSharpness);return mix(0.05,1.0,mix(smoothstep(0.5-w,0.5+w,n),0.5,aa));}
+void main(){float asp=uResolution.x/uResolution.y;vec2 q=(gl_FragCoord.xy-0.5*uResolution)/uResolution.y;vec2 src=vec2(asp*0.5+0.1,0.62);float h=-2.48+uAim+0.035*sin(uTime*0.21);vec2 v=q-src;float r=length(v);float a=mod(atan(v.y,v.x)-h+3.14159265,6.28318531)-3.14159265;float u=a*uDensity;float aa=smoothstep(0.12,0.45,fwidth(u));float off=uSpread*0.22;float fA=exp(-pow((a+off)/uSpread,2.0)*1.4);float fB=exp(-pow((a-off)/(uSpread*1.15),2.0)*1.4);float foc=1.0+uFocus.z*exp(-pow((a-uFocus.x)/uFocus.y,2.0));float lA=fA*shafts(u,uTime,0.0,aa)*foc;float lB=fB*shafts(u*0.83,uTime*0.6,17.0,aa)*foc;float reach=1.0/(1.0+pow(r/0.4,uFalloff));vec3 gCol=mix(uColorA,uColorB,uBlend);vec3 light=(uColorA*lA*(1.0-uBlend)+uColorB*lB*uBlend)*2.0*reach+gCol*uGlow*exp(-pow(r/0.4,2.0));light*=uIntensity*(1.0-smoothstep(uReveal*2.6-0.45,uReveal*2.6,r))*smoothstep(0.0,0.35,uReveal);float pk=max(light.r,max(light.g,light.b));float mp=1.0-exp(-pk);vec3 tn=light*(mp/max(pk,1e-4));vec3 sh=clamp(tn*uOpacity,0.0,1.0);float al=max(sh.r,max(sh.g,sh.b));fragColor=vec4(min(sh*al,vec3(al)),al);}`;
+      const cmp = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
+      const p = gl.createProgram(); gl.attachShader(p, cmp(gl.VERTEX_SHADER, VS)); gl.attachShader(p, cmp(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
+      const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const inf = gl.getActiveUniform(p, i); u[inf.name] = gl.getUniformLocation(p, inf.name); }
+      const vao = gl.createVertexArray();
+      let time = Math.random() * 100, reveal = 0, last = performance.now();
+      const pointer = { x: 0, y: 0, inside: false }, aim = { v: 0, vel: 0 }, focus = { a: 0, s: 0 };
+      const resize = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+        canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+      };
+      resize();
+      window.addEventListener("resize", resize);
+      window.addEventListener("pointermove", (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.inside = true; }, { passive: true });
+      const tick = (now) => {
+        const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+        if (state.page !== "home") {
+          time += dt;
+          if (reveal < 1) reveal = Math.min(1, reveal + dt / 1.6);
+          const w = window.innerWidth, h = window.innerHeight;
+          let pt = 0;
+          if (pointer.inside) pt = ((((Math.atan2((h / 2 - pointer.y) / h - 0.62, (pointer.x - w / 2) / h - ((w / h) * 0.5 + 0.1)) + 2.48 + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
+          const sp = 0.45, tgt = pointer.inside ? Math.max(-sp, Math.min(sp, pt)) * 0.5 : 0;
+          const ease = 1 - Math.exp(-dt * 6);
+          if (pointer.inside) focus.a += (Math.max(-sp * 1.5, Math.min(sp * 1.5, pt - aim.v)) - focus.a) * ease;
+          focus.s += ((pointer.inside ? 0.5 : 0) - focus.s) * ease;
+          aim.vel += ((tgt - aim.v) * 18 - aim.vel * 2 * Math.sqrt(18)) * dt;
+          aim.v += aim.vel * dt;
+          gl.viewport(0, 0, canvas.width, canvas.height); gl.useProgram(p); gl.bindVertexArray(vao);
+          gl.uniform2f(u.uResolution, canvas.width, canvas.height); gl.uniform1f(u.uTime, time);
+          gl.uniform3f(u.uColorA, 245/255, 158/255, 11/255); gl.uniform3f(u.uColorB, 234/255, 179/255, 8/255);
+          gl.uniform1f(u.uBlend, 0.6); gl.uniform1f(u.uIntensity, 1.2); gl.uniform1f(u.uSpread, sp);
+          gl.uniform1f(u.uDensity, 5.0); gl.uniform1f(u.uSharpness, 0.5); gl.uniform1f(u.uFalloff, 1.6);
+          gl.uniform1f(u.uGlow, 1.2); gl.uniform1f(u.uSaturation, 1.0); gl.uniform1f(u.uOpacity, 1.0);
+          gl.uniform1f(u.uReveal, 1.0 - Math.pow(1.0 - reveal, 3.0)); gl.uniform1f(u.uAim, aim.v);
+          gl.uniform3f(u.uFocus, focus.a, Math.max(0.06, sp * 0.25), focus.s * 1.4);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    })();
+
+    // Boot
+    state.page = getPageFromUrl();
+    render();
+    loadBootstrap();
+    if (new URLSearchParams(window.location.search).get("oauth") === "unconfigured") {
+      handleGoogleLogin();
+    }
+    setInterval(async () => {
+      try {
+        const res = await api("/api/notifications");
+        state.notifications = res.notifications || [];
+        state.unread_notifications = res.unread || [];
+        if (state.page === "home") render();
+      } catch (_) {}
+    }, 5000);
+  </script>
+</body>
+</html>

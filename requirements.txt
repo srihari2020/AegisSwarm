@@ -1,10 +1,9 @@
-streamlit
+fastapi
+uvicorn
 google-genai
+firebase-admin
 numpy
 pillow
 python-dotenv
-pytest
-folium
-streamlit-folium
-google-cloud-firestore
-Authlib
+httpx
+python-multipart

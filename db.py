@@ -1,13 +1,17 @@
 import json
+import os
 import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 _DEFAULT_DB_PATH = Path(__file__).resolve().parent / "aegisswarm.db"
 DB_PATH = _DEFAULT_DB_PATH
-FIREBASE_KEY_PATH = Path(__file__).resolve().parent / "firebase-key.json"
 
 _FIRESTORE_CLIENT: Any = None
 _FIRESTORE_CHECKED: bool = False
@@ -15,15 +19,14 @@ _FIRESTORE_CHECKED: bool = False
 
 def _get_firestore_client() -> Any:
     """
-    Initialize and return a Google Cloud Firestore client using:
-      1) st.secrets["firestore"] if present
-      2) firebase-key.json if it exists locally
-      3) Default firestore.Client() (Cloud Run attached GCP service account)
-    Returns None to fall back to SQLite if unavailable or when DB_PATH is overridden for tests.
+    Initialize and return a Firebase Admin Firestore client using environment variables:
+      FIREBASE_PROJECT_ID, FIREBASE_PRIVATE_KEY_ID, FIREBASE_PRIVATE_KEY,
+      FIREBASE_CLIENT_EMAIL, FIREBASE_CLIENT_ID
+    Falls back to SQLite if env vars or firebase-admin are unavailable,
+    or when DB_PATH is overridden in unit tests.
     """
     global _FIRESTORE_CLIENT, _FIRESTORE_CHECKED
 
-    # If a test monkeypatches DB_PATH, use the isolated SQLite test database.
     if DB_PATH != _DEFAULT_DB_PATH:
         return None
 
@@ -31,37 +34,45 @@ def _get_firestore_client() -> Any:
         return _FIRESTORE_CLIENT
 
     _FIRESTORE_CHECKED = True
+
+    project_id = os.getenv("FIREBASE_PROJECT_ID", "").strip()
+    private_key_id = os.getenv("FIREBASE_PRIVATE_KEY_ID", "").strip()
+    private_key = os.getenv("FIREBASE_PRIVATE_KEY", "").strip().replace("\\n", "\n")
+    client_email = os.getenv("FIREBASE_CLIENT_EMAIL", "").strip()
+    client_id = os.getenv("FIREBASE_CLIENT_ID", "").strip()
+
+    if not (project_id and private_key and client_email):
+        _FIRESTORE_CLIENT = None
+        return None
+
     try:
-        from google.cloud import firestore  # type: ignore
+        import firebase_admin
+        from firebase_admin import credentials, firestore
     except ImportError:
         _FIRESTORE_CLIENT = None
         return None
 
-    # 1) st.secrets["firestore"]
     try:
-        import streamlit as st
+        if not firebase_admin._apps:
+            cred_info = {
+                "type": "service_account",
+                "project_id": project_id,
+                "private_key_id": private_key_id,
+                "private_key": private_key,
+                "client_email": client_email,
+                "client_id": client_id,
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+                "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+                "client_x509_cert_url": (
+                    f"https://www.googleapis.com/robot/v1/metadata/x509/"
+                    f"{client_email.replace('@', '%40')}"
+                ),
+            }
+            cred = credentials.Certificate(cred_info)
+            firebase_admin.initialize_app(cred)
 
-        if hasattr(st, "secrets") and "firestore" in st.secrets:
-            _FIRESTORE_CLIENT = firestore.Client.from_service_account_info(
-                dict(st.secrets["firestore"])
-            )
-            return _FIRESTORE_CLIENT
-    except Exception:
-        pass
-
-    # 2) Local firebase-key.json
-    if FIREBASE_KEY_PATH.exists():
-        try:
-            _FIRESTORE_CLIENT = firestore.Client.from_service_account_json(
-                str(FIREBASE_KEY_PATH)
-            )
-            return _FIRESTORE_CLIENT
-        except Exception:
-            pass
-
-    # 3) Default GCP service account (Cloud Run / ADC)
-    try:
-        _FIRESTORE_CLIENT = firestore.Client()
+        _FIRESTORE_CLIENT = firestore.client()
         return _FIRESTORE_CLIENT
     except Exception:
         _FIRESTORE_CLIENT = None
@@ -74,14 +85,14 @@ def _next_int_id() -> int:
 
 
 def get_connection() -> sqlite3.Connection:
-    """Return a SQLite connection configured for multi-threaded Streamlit use."""
+    """Return a SQLite connection configured for multi-threaded use."""
     conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db() -> None:
-    """Initialize Firestore if available, otherwise create SQLite tables."""
+    """Initialize Firestore if configured, otherwise create SQLite tables."""
     if _get_firestore_client() is not None:
         return
 
@@ -102,7 +113,8 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'recovered')),
                 handoff_plan TEXT,
                 lat REAL,
-                lng REAL
+                lng REAL,
+                user_email TEXT
             )
             """
         )
@@ -114,6 +126,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE items ADD COLUMN lat REAL")
         if "lng" not in existing_cols:
             conn.execute("ALTER TABLE items ADD COLUMN lng REAL")
+        if "user_email" not in existing_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN user_email TEXT")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS notifications (
@@ -121,10 +135,17 @@ def init_db() -> None:
                 message TEXT NOT NULL,
                 match_score REAL DEFAULT 0.0,
                 created_at TEXT NOT NULL,
-                is_read INTEGER NOT NULL DEFAULT 0
+                is_read INTEGER NOT NULL DEFAULT 0,
+                user_email TEXT
             )
             """
         )
+        notif_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(notifications)").fetchall()
+        }
+        if "user_email" not in notif_cols:
+            conn.execute("ALTER TABLE notifications ADD COLUMN user_email TEXT")
         conn.commit()
     finally:
         conn.close()
@@ -143,6 +164,7 @@ def insert_item(
     handoff_plan: Optional[str] = None,
     lat: Optional[float] = None,
     lng: Optional[float] = None,
+    user_email: Optional[str] = None,
 ) -> int:
     """Insert a lost or found item into Firestore or SQLite and return its ID."""
     fs = _get_firestore_client()
@@ -163,6 +185,7 @@ def insert_item(
                 "handoff_plan": handoff_plan,
                 "lat": lat,
                 "lng": lng,
+                "user_email": user_email,
             }
         )
         return item_id
@@ -177,9 +200,9 @@ def insert_item(
             INSERT INTO items (
                 item_type, title, description, location, timestamp,
                 image_path, structured_tags, embedding, status, handoff_plan,
-                lat, lng
+                lat, lng, user_email
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 item_type,
@@ -194,6 +217,7 @@ def insert_item(
                 handoff_plan,
                 lat,
                 lng,
+                user_email,
             ),
         )
         conn.commit()
@@ -202,14 +226,22 @@ def insert_item(
         conn.close()
 
 
-def get_items(item_type: Optional[str] = None) -> list[dict[str, Any]]:
-    """Retrieve items from Firestore or SQLite, optionally filtered by item_type."""
+def get_items(
+    item_type: Optional[str] = None,
+    user_email: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Retrieve items from Firestore or SQLite, optionally filtered by item_type or user_email."""
     fs = _get_firestore_client()
     if fs is not None:
         query = fs.collection("items")
         if item_type:
             query = query.where("item_type", "==", item_type)
         items = [doc.to_dict() for doc in query.stream() if doc.exists]
+        if user_email:
+            items = [
+                i for i in items
+                if i.get("user_email") in (None, "", user_email)
+            ]
         items.sort(key=lambda x: int(x.get("id", 0)), reverse=True)
         return items
 
@@ -227,6 +259,8 @@ def get_items(item_type: Optional[str] = None) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         for row in rows:
             item = dict(row)
+            if user_email and item.get("user_email") not in (None, "", user_email):
+                continue
             item["structured_tags"] = (
                 json.loads(item["structured_tags"]) if item.get("structured_tags") else {}
             )
@@ -269,7 +303,11 @@ def update_item_status(
         conn.close()
 
 
-def add_notification(message: str, match_score: float = 0.0) -> int:
+def add_notification(
+    message: str,
+    match_score: float = 0.0,
+    user_email: Optional[str] = None,
+) -> int:
     """Insert a new real-time notification and return its row ID."""
     created_at = datetime.now().replace(microsecond=0).isoformat()
     fs = _get_firestore_client()
@@ -282,6 +320,7 @@ def add_notification(message: str, match_score: float = 0.0) -> int:
                 "match_score": float(match_score),
                 "created_at": created_at,
                 "is_read": 0,
+                "user_email": user_email,
             }
         )
         return note_id
@@ -291,10 +330,10 @@ def add_notification(message: str, match_score: float = 0.0) -> int:
     try:
         cursor = conn.execute(
             """
-            INSERT INTO notifications (message, match_score, created_at, is_read)
-            VALUES (?, ?, ?, 0)
+            INSERT INTO notifications (message, match_score, created_at, is_read, user_email)
+            VALUES (?, ?, ?, 0, ?)
             """,
-            (message, float(match_score), created_at),
+            (message, float(match_score), created_at, user_email),
         )
         conn.commit()
         return int(cursor.lastrowid)
@@ -302,7 +341,10 @@ def add_notification(message: str, match_score: float = 0.0) -> int:
         conn.close()
 
 
-def get_notifications(unread_only: bool = False) -> list[dict[str, Any]]:
+def get_notifications(
+    unread_only: bool = False,
+    user_email: Optional[str] = None,
+) -> list[dict[str, Any]]:
     """Retrieve notifications ordered newest-first, optionally filtered to unread."""
     fs = _get_firestore_client()
     if fs is not None:
@@ -310,6 +352,11 @@ def get_notifications(unread_only: bool = False) -> list[dict[str, Any]]:
         if unread_only:
             query = query.where("is_read", "==", 0)
         notes = [doc.to_dict() for doc in query.stream() if doc.exists]
+        if user_email:
+            notes = [
+                n for n in notes
+                if n.get("user_email") in (None, "", user_email)
+            ]
         notes.sort(key=lambda x: int(x.get("id", 0)), reverse=True)
         return notes
 
@@ -324,23 +371,38 @@ def get_notifications(unread_only: bool = False) -> list[dict[str, Any]]:
             rows = conn.execute(
                 "SELECT * FROM notifications ORDER BY id DESC"
             ).fetchall()
-        return [dict(row) for row in rows]
+        notes = [dict(row) for row in rows]
+        if user_email:
+            notes = [
+                n for n in notes
+                if n.get("user_email") in (None, "", user_email)
+            ]
+        return notes
     finally:
         conn.close()
 
 
-def mark_all_read() -> None:
+def mark_all_read(user_email: Optional[str] = None) -> None:
     """Mark all unread notifications as read."""
     fs = _get_firestore_client()
     if fs is not None:
         for doc in fs.collection("notifications").where("is_read", "==", 0).stream():
+            data = doc.to_dict() or {}
+            if user_email and data.get("user_email") not in (None, "", user_email):
+                continue
             doc.reference.update({"is_read": 1})
         return
 
     init_db()
     conn = get_connection()
     try:
-        conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
+        if user_email:
+            conn.execute(
+                "UPDATE notifications SET is_read = 1 WHERE is_read = 0 AND (user_email IS NULL OR user_email = '' OR user_email = ?)",
+                (user_email,),
+            )
+        else:
+            conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
         conn.commit()
     finally:
         conn.close()

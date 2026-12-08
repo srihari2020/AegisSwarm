@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import re
@@ -128,11 +129,20 @@ def embed_with_retry(contents: Any) -> Any:
     ) from last_error
 
 
+def _load_image_from_bytes(image_bytes: Optional[bytes]) -> Optional[Image.Image]:
+    """Load an image from raw bytes into memory."""
+    if not image_bytes:
+        return None
+    with Image.open(io.BytesIO(image_bytes)) as img:
+        return img.copy()
+
+
 def ingestion_agent(
     title: str,
     description: str,
     location: str,
     image_path: Optional[str] = None,
+    image_bytes: Optional[bytes] = None,
 ) -> tuple[dict[str, Any], list[float]]:
     """
     Extract structured verification metadata and generate a multimodal embedding
@@ -141,7 +151,7 @@ def ingestion_agent(
     title = title.strip()[:120]
     description = description.strip()[:1500]
     location = location.strip()[:200]
-    image = _load_image(image_path)
+    image = _load_image_from_bytes(image_bytes) if image_bytes else _load_image(image_path)
 
     prompt = f"""
 You are the AegisSwarm Ingestion Detective.

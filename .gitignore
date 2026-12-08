@@ -1,8 +1,10 @@
 .env
-.streamlit/secrets.toml
+.env.local
 firebase-key.json
+*.db
+.next/
+node_modules/
 __pycache__/
 .venv/
 venv/
-*.db
 uploads/
