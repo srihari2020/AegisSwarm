@@ -1,7 +1,8 @@
 import json
 import os
+import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 import numpy as np
@@ -45,6 +46,16 @@ def _parse_timestamp(ts: str) -> datetime:
     return dt
 
 
+def _sanitize_error(exc: Exception) -> str:
+    """Redact API keys or sensitive tokens from exception strings."""
+    msg = str(exc)
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if api_key:
+        msg = msg.replace(api_key, "[REDACTED_API_KEY]")
+    msg = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED_API_KEY]", msg)
+    return msg
+
+
 def _is_transient_error(exc: Exception) -> bool:
     """Return True if the exception message indicates a 503/429/quota spike."""
     msg = str(exc).upper()
@@ -85,7 +96,7 @@ def generate_with_fallback(
 
     raise RuntimeError(
         f"All Gemini generation models failed ({', '.join(FALLBACK_MODELS)}). "
-        f"Last error: {last_error}"
+        f"Last error: {_sanitize_error(last_error) if last_error else 'Unknown error'}"
     ) from last_error
 
 
@@ -113,7 +124,7 @@ def embed_with_retry(contents: Any) -> Any:
 
     raise RuntimeError(
         f"Embedding model '{EMBEDDING_MODEL}' failed after retries. "
-        f"Last error: {last_error}"
+        f"Last error: {_sanitize_error(last_error) if last_error else 'Unknown error'}"
     ) from last_error
 
 
@@ -127,6 +138,9 @@ def ingestion_agent(
     Extract structured verification metadata and generate a multimodal embedding
     for a lost or found item.
     """
+    title = title.strip()[:120]
+    description = description.strip()[:1500]
+    location = location.strip()[:200]
     image = _load_image(image_path)
 
     prompt = f"""
@@ -193,7 +207,7 @@ Return ONLY valid JSON with this exact schema:
     return structured_tags, embedding
 
 
-def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
+def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     """Compute cosine similarity between two embedding vectors."""
     if not vec_a or not vec_b or len(vec_a) != len(vec_b):
         return 0.0
@@ -206,6 +220,22 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     return float(np.dot(a, b) / (norm_a * norm_b))
 
 
+_cosine_similarity = cosine_similarity
+
+
+def _prepare_unit_vector(embedding: Any) -> Optional[np.ndarray]:
+    """Convert an embedding sequence to a unit-normalized float32 vector."""
+    if not embedding:
+        return None
+    vec = np.asarray(embedding, dtype=np.float32)
+    if vec.ndim != 1 or vec.size == 0:
+        return None
+    norm = float(np.linalg.norm(vec))
+    if norm == 0.0:
+        return None
+    return vec / norm
+
+
 def matcher_agent(
     lost_items: list[dict[str, Any]],
     found_items: list[dict[str, Any]],
@@ -213,9 +243,22 @@ def matcher_agent(
 ) -> list[dict[str, Any]]:
     """
     Match open lost items against open found items using spatiotemporal constraints
-    (found_time >= lost_time) and multimodal cosine similarity.
+    (found_time >= lost_time - 5 min) and multimodal cosine similarity.
     """
+    prepared_found: list[tuple[dict[str, Any], datetime, Optional[np.ndarray]]] = []
+    for found in found_items:
+        if found.get("status") == "recovered":
+            continue
+        try:
+            found_time = _parse_timestamp(found["timestamp"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        prepared_found.append(
+            (found, found_time, _prepare_unit_vector(found.get("embedding")))
+        )
+
     matches: list[dict[str, Any]] = []
+    grace_window = timedelta(minutes=5)
 
     for lost in lost_items:
         if lost.get("status") == "recovered":
@@ -224,23 +267,22 @@ def matcher_agent(
             lost_time = _parse_timestamp(lost["timestamp"])
         except (KeyError, ValueError, TypeError):
             continue
+        lost_vec = _prepare_unit_vector(lost.get("embedding"))
 
-        for found in found_items:
-            if found.get("status") == "recovered":
-                continue
-            try:
-                found_time = _parse_timestamp(found["timestamp"])
-            except (KeyError, ValueError, TypeError):
+        for found, found_time, found_vec in prepared_found:
+            # Spatiotemporal check: allow a 5-minute grace window for same-minute demos
+            if found_time < lost_time - grace_window:
                 continue
 
-            # Spatiotemporal check: an item cannot be found before it was lost
-            if found_time < lost_time:
-                continue
+            if (
+                lost_vec is None
+                or found_vec is None
+                or lost_vec.shape != found_vec.shape
+            ):
+                similarity = 0.0
+            else:
+                similarity = float(np.dot(lost_vec, found_vec))
 
-            similarity = _cosine_similarity(
-                lost.get("embedding", []),
-                found.get("embedding", []),
-            )
             if similarity >= threshold:
                 matches.append(
                     {

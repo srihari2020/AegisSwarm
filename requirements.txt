@@ -3,3 +3,6 @@ google-genai
 numpy
 pillow
 python-dotenv
+pytest
+folium
+streamlit-folium

@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -30,7 +31,28 @@ def init_db() -> None:
                 structured_tags TEXT,
                 embedding TEXT,
                 status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'recovered')),
-                handoff_plan TEXT
+                handoff_plan TEXT,
+                lat REAL,
+                lng REAL
+            )
+            """
+        )
+        existing_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(items)").fetchall()
+        }
+        if "lat" not in existing_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN lat REAL")
+        if "lng" not in existing_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN lng REAL")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                message TEXT NOT NULL,
+                match_score REAL DEFAULT 0.0,
+                created_at TEXT NOT NULL,
+                is_read INTEGER NOT NULL DEFAULT 0
             )
             """
         )
@@ -50,6 +72,8 @@ def insert_item(
     embedding: Optional[list[float]] = None,
     status: str = "open",
     handoff_plan: Optional[str] = None,
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
 ) -> int:
     """Insert a lost or found item into the database and return its row ID."""
     init_db()
@@ -61,9 +85,10 @@ def insert_item(
             """
             INSERT INTO items (
                 item_type, title, description, location, timestamp,
-                image_path, structured_tags, embedding, status, handoff_plan
+                image_path, structured_tags, embedding, status, handoff_plan,
+                lat, lng
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 item_type,
@@ -76,6 +101,8 @@ def insert_item(
                 embedding_json,
                 status,
                 handoff_plan,
+                lat,
+                lng,
             ),
         )
         conn.commit()
@@ -134,12 +161,61 @@ def update_item_status(
         conn.close()
 
 
+def add_notification(message: str, match_score: float = 0.0) -> int:
+    """Insert a new real-time notification and return its row ID."""
+    init_db()
+    conn = get_connection()
+    try:
+        created_at = datetime.now().replace(microsecond=0).isoformat()
+        cursor = conn.execute(
+            """
+            INSERT INTO notifications (message, match_score, created_at, is_read)
+            VALUES (?, ?, ?, 0)
+            """,
+            (message, float(match_score), created_at),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def get_notifications(unread_only: bool = False) -> list[dict[str, Any]]:
+    """Retrieve notifications ordered newest-first, optionally filtered to unread."""
+    init_db()
+    conn = get_connection()
+    try:
+        if unread_only:
+            rows = conn.execute(
+                "SELECT * FROM notifications WHERE is_read = 0 ORDER BY id DESC"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM notifications ORDER BY id DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def mark_all_read() -> None:
+    """Mark all unread notifications as read."""
+    init_db()
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def clear_db() -> None:
-    """Remove all records from the items table."""
+    """Remove all records from items and notifications tables."""
     init_db()
     conn = get_connection()
     try:
         conn.execute("DELETE FROM items")
+        conn.execute("DELETE FROM notifications")
         conn.commit()
     finally:
         conn.close()
